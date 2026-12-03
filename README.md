@@ -78,4 +78,3 @@ and the server only listens on 127.0.0.1 and refuses writes from other websites.
 
 `pipeline/LABELING.md` defines the strict bar. Today, Claude subagents in a Claude Code
 session do the labeling; with an Anthropic API key later, step 5 becomes a script.
-# LearnTube

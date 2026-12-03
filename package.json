@@ -1,0 +1,22 @@
+{
+  "name": "learntube",
+  "private": true,
+  "type": "module",
+  "description": "A learning-only video library: curated, labeled, no Shorts, no feed bait.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "channels": "node pipeline/resolve-channels.ts",
+    "collect:rss": "node pipeline/collect-rss.ts",
+    "collect:hn": "node pipeline/collect-hn.ts",
+    "collect": "npm run channels && npm run collect:rss && npm run collect:hn",
+    "refresh": "node --disable-warning=ExperimentalWarning pipeline/refresh.ts",
+    "label:export": "node pipeline/label-export.ts",
+    "label:import": "node pipeline/label-import.ts",
+    "report": "node pipeline/report.ts",
+    "start": "node --disable-warning=ExperimentalWarning app/server.ts",
+    "collect:hn-comments": "node --disable-warning=ExperimentalWarning pipeline/collect-hn-comments.ts",
+    "db:checkpoint": "node --disable-warning=ExperimentalWarning -e \"new (require('node:sqlite').DatabaseSync)('data/library.db').exec('PRAGMA wal_checkpoint(TRUNCATE)')\""
+  }
+}
