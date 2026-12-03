@@ -18,7 +18,11 @@ Requires Node 24+. No npm installs, no API keys.
 | 6 | `npm run label:import` | Validates labels and loads them into SQLite |
 | 7 | `npm run report` | `data/review.md`: what got in, what got rejected and why |
 
-Everything lives in `data/library.db` (SQLite via Node's built-in `node:sqlite`).
+Data lives in two SQLite files (Node's built-in `node:sqlite`), opened as one connection:
+
+- `data/library.db`: the shared video library (videos, labels, channels). Committed to git.
+- `data/personal.db`: **your** goals, feedback, progress, saved videos and notes. Git-ignored,
+  never leaves your machine. Created automatically; older versions are migrated on first start.
 
 ## Web app (M1)
 

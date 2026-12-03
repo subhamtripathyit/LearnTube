@@ -15,3 +15,6 @@ data/label-queue/
 # OS clutter
 Thumbs.db
 .DS_Store
+
+# Your personal data (goals, history, notes): stays on this machine only
+data/personal.db

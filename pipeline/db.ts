@@ -1,4 +1,7 @@
-// Single SQLite file shared by the pipeline and (later) the web app.
+// Two SQLite files, opened as one connection:
+//   data/library.db   the shared video library (videos, labels, channels). Safe to commit.
+//   data/personal.db  YOUR data (goals, feedback, progress, saved, notes). Never committed.
+// personal.db is ATTACHed as "me"; SQL can use its tables unqualified (e.g. `progress`).
 // Uses Node 24's built-in node:sqlite, so there are no native deps to install.
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
@@ -9,9 +12,14 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const DATA_DIR = resolve(ROOT, 'data');
 mkdirSync(DATA_DIR, { recursive: true });
 
+const PERSONAL_TABLES = ['goals', 'feedback', 'progress', 'saved', 'notes'];
+
 export function openDb(): DatabaseSync {
-  // LEARNTUBE_DB lets you point at a copy (e.g. for testing) without touching the real library.
-  const db = new DatabaseSync(process.env.LEARNTUBE_DB ?? resolve(DATA_DIR, 'library.db'));
+  // LEARNTUBE_DB lets you point at a copy (e.g. for testing) without touching the real library;
+  // personal.db then lives next to that copy unless LEARNTUBE_PERSONAL_DB says otherwise.
+  const libraryPath = process.env.LEARNTUBE_DB ?? resolve(DATA_DIR, 'library.db');
+  const personalPath = process.env.LEARNTUBE_PERSONAL_DB ?? resolve(dirname(libraryPath), 'personal.db');
+  const db = new DatabaseSync(libraryPath);
   db.exec(`
     PRAGMA journal_mode = WAL;
 
@@ -51,40 +59,56 @@ export function openDb(): DatabaseSync {
       labeled_at  TEXT DEFAULT (datetime('now'))
     );
 
-    -- Personal state (M2). Single user, local machine: no accounts.
-    CREATE TABLE IF NOT EXISTS goals (
+    -- Library-level state (last refresh time etc.)
+    CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+  `);
+
+  // ---- Personal data: a separate file, never committed ----
+  db.prepare('ATTACH DATABASE ? AS me').run(personalPath);
+  db.exec(`
+    PRAGMA me.journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS me.goals (
       id        INTEGER PRIMARY KEY,
       topic     TEXT NOT NULL,
       level     TEXT,                       -- NULL = any level
       keywords  TEXT,                       -- optional, matched with full-text search
       added_at  TEXT DEFAULT (datetime('now'))
     );
-    CREATE TABLE IF NOT EXISTS feedback (
+    CREATE TABLE IF NOT EXISTS me.feedback (
       video_id  TEXT PRIMARY KEY,
       kind      TEXT NOT NULL CHECK (kind IN ('helped', 'hidden')),
       at        TEXT DEFAULT (datetime('now'))
     );
-    CREATE TABLE IF NOT EXISTS progress (
+    CREATE TABLE IF NOT EXISTS me.progress (
       video_id  TEXT PRIMARY KEY,
       position  REAL NOT NULL,              -- seconds
       duration  REAL,
       finished  INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT DEFAULT (datetime('now'))
     );
-    CREATE TABLE IF NOT EXISTS saved (
+    CREATE TABLE IF NOT EXISTS me.saved (
       video_id  TEXT PRIMARY KEY,
       at        TEXT DEFAULT (datetime('now'))
     );
-
-    -- M3: learning log and small key/value state (last refresh time etc.)
-    CREATE TABLE IF NOT EXISTS notes (
+    CREATE TABLE IF NOT EXISTS me.notes (
       id         INTEGER PRIMARY KEY,
       video_id   TEXT NOT NULL,
       text       TEXT NOT NULL,
       created_at TEXT DEFAULT (datetime('now'))
     );
-    CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
   `);
+  // One-time move: older versions kept personal tables inside library.db. Copy them over,
+  // drop them, then VACUUM so no trace of your data is left in the file that gets committed.
+  // Safe to re-run: copying uses INSERT OR IGNORE, and the drop only happens after the copy.
+  const legacy = (db.prepare(`SELECT name FROM main.sqlite_master WHERE type = 'table'`).all() as { name: string }[])
+    .map((r) => r.name).filter((n) => PERSONAL_TABLES.includes(n));
+  if (legacy.length) {
+    for (const t of legacy) {
+      db.exec(`INSERT OR IGNORE INTO me.${t} SELECT * FROM main.${t}`);
+      db.exec(`DROP TABLE main.${t}`);
+    }
+    db.exec('VACUUM main');
+  }
   // Columns added after the first release: add them to older databases.
   const cols = (db.prepare('PRAGMA table_info(videos)').all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes('added_by_you')) db.exec('ALTER TABLE videos ADD COLUMN added_by_you INTEGER DEFAULT 0');
